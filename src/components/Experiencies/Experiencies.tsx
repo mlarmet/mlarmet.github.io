@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import TextBox from "./TextBox/TextBox";
 import Timeline from "./Timeline/Timeline";
@@ -10,29 +10,23 @@ export default function Experiencies() {
 	const MIN_DATA_BREAK_POINT = 750; // in px
 
 	const [isMinScreen, setIsMinScreen] = useState<boolean>();
+	const contentRef = useRef<HTMLDivElement>(null);
 
-	const updateDate = () => {
-		const windowWidth = window.innerWidth;
-
-		setIsMinScreen(windowWidth < MIN_DATA_BREAK_POINT);
-	};
+	const updateDate = () => setIsMinScreen(window.innerWidth < MIN_DATA_BREAK_POINT);
 
 	const initTimeline = () => {
-		const root = document.querySelector(":root") as HTMLElement;
+		const content = contentRef.current;
+		if (!content || window.innerWidth < MIN_DATA_BREAK_POINT) return;
 
-		if (!root) {
-			return;
-		}
+		const rootStyles = getComputedStyle(document.documentElement);
+		const timelineHeight = Number.parseFloat(rootStyles.getPropertyValue("--size-timeline-height").replace("px", "")) || 0;
 
-		const timelineHeight = parseInt(getComputedStyle(root).getPropertyValue("--size-timeline-height").replace("px", ""));
-
-		const boxs = document.querySelectorAll(".box-timeline");
-
-		boxs.forEach((box) => {
+		content.querySelectorAll<HTMLElement>(".box-timeline").forEach((box) => {
 			const textBox = box.querySelector(".text-box") as HTMLElement;
 			const timelineBar = box.querySelector(".timeline .bar") as HTMLElement;
-
-			timelineBar.style.height = Math.max(textBox.offsetHeight, timelineHeight) + "px";
+			if (textBox && timelineBar) {
+				timelineBar.style.height = `${Math.max(textBox.getBoundingClientRect().height, timelineHeight)}px`;
+			}
 		});
 	};
 
@@ -64,33 +58,37 @@ export default function Experiencies() {
 		);
 	};
 
-	const onResize = () => {
-		if (isMinScreen) {
-			return;
-		}
-
-		initTimeline();
-		updateDate();
-	};
+	const onResize = () => updateDate();
 
 	useEffect(() => {
-		// Prevent offsetHeight not calculated
-		// Anim request trigger it after DOM fully loaded
-		requestAnimationFrame(onResize);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		const content = contentRef.current;
+		if (!content) return;
+
+		let frame = 0;
+		const scheduleTimelineUpdate = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(initTimeline);
+		};
+
+		// Measure after layout, then keep the timeline in sync with cards whose
+		// height can change when fonts, images, or responsive styles finish loading.
+		scheduleTimelineUpdate();
+		const observer = new ResizeObserver(scheduleTimelineUpdate);
+		content.querySelectorAll(".text-box").forEach((textBox) => observer.observe(textBox));
+
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
 	}, [isMinScreen]);
 
 	useEffect(() => {
 		window.addEventListener("resize", onResize);
-
-		// Prevent offsetHeight not calculated
-		// Anim request trigger it after DOM fully loaded
-		requestAnimationFrame(onResize);
+		updateDate();
 
 		return () => {
 			window.removeEventListener("resize", onResize);
 		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	return (
@@ -102,7 +100,7 @@ export default function Experiencies() {
 					{!isMinScreen ? <h2 className="title secondary">Formations</h2> : ""}
 				</div>
 
-				<div id="content">
+				<div id="content" ref={contentRef}>
 					{!isMinScreen ? (
 						dataFullSize.map((item) => (item.position === "left" ? getFormation(item) : getExperience(item)))
 					) : (
